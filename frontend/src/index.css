@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* *,
+
+label {
+  font-size: 20px;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.continer {
+  background: #fff;
+  padding: 32px 48px;
+  border-radius: 10px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 8px 8px 24px 0 rgba(66, 68, 98, 1);
+}
+.continer > h1 {
+  margin-bottom: 20px;
+}
+.continer > form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.continer > div {
+  display: flex;
+  flex-direction: column;
+}
+.continer input {
+  width: 100%;
+  font-size: 20px;
+  padding: 10px;
+  border: none;
+  outline: none;
+  border-bottom: 1px solid black;
+}
+.continer input::placeholder {
+  font-size: 16px;
+  font-style: italic;
+}
+
+.continer button {
+  border: none;
+  padding: 10px;
+  font-size: 20px;
+  border-radius: 5px;
+  background-color: rgb(116, 116, 241);
+  color: #fff;
+  cursor: pointer;
+}
+.continer button:hover {
+  background-color: rgb(140, 140, 245);
+} */

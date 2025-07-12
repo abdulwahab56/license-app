@@ -1,0 +1,154 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: CloudFormation template to deploy the required assets for the Multi-lingual contact center solution.
+
+Parameters:
+  AmazonConnectInstanceARN:
+    Default: arn:aws:connect:REGION:ACCOUNTID:instance/INSTANCEID
+    Description: Enter Amazon Connect Instance ARN
+    Type: String
+  S3BucketName:
+    Type: String
+    Default: !Sub "new-audio-bucket-${AWS::AccountId}-${AWS::Region}"
+    Description: >
+      Enter the (globally unique) name for the Amazon S3 bucket where we will store the audio files, and the sample contact flow.
+      This template will fail to deploy if the bucket name you chose is currently in use.
+  S3ResourcesBucket:
+    Type: String
+    Default: !Sub "livetranslation-resources-${AWS::AccountId}-${AWS::Region}"
+    Description: >
+      Enter the Bucket name where you uploaded all the required assets.
+  audioFilePrefix:
+    Type: String
+    Default: recordings/
+    Description: The Amazon S3 prefix where the audio files will be saved (must end in "/").
+  rawAudioUploadPrefix:
+    Type: String
+    Default: audio-file-input/
+    Description: >
+      The Amazon S3 prefix where raw/wav (audio/L16; mono; 8 kHz) audio recordings may be uploaded.
+  S3BucketNameForWebSite:
+    Type: String
+    Default: !Sub "new-website-bucket-${AWS::AccountId}-${AWS::Region}"
+    Description: >
+      Enter the (globally unique) name for the Amazon S3 bucket to store website assets.
+  cloudFrontPriceClass:
+    Type: String
+    Default: PriceClass_100
+    AllowedValues:
+      - PriceClass_100
+      - PriceClass_200
+      - PriceClass_All
+    Description: Specify the CloudFront price class.
+  computeType:
+    Type: String
+    Default: Lambda
+    AllowedValues: [Lambda, Fargate]
+    Description: Specify whether to use AWS Fargate or AWS Lambda for transcribing call audio to text.
+  sessionDuration:
+    Type: Number
+    Default: 3600
+    MinValue: 900
+    MaxValue: 3600
+    Description: Maximum call duration in seconds (15 minutes to 1 hour).
+
+Resources:
+  InstanceDetails:
+    Type: "Custom::InstanceDetails"
+    Properties:
+      ServiceToken: !GetAtt InstanceDetailsLambda.Arn
+      instanceId: !Select [1, !Split ["/", !Ref AmazonConnectInstanceARN]]
+
+  InstanceDetailsLambda:
+    Type: "AWS::Lambda::Function"
+    Properties:
+      Handler: index.handler
+      Role: !GetAtt InstanceDetailsRole.Arn
+      Runtime: python3.9
+      Timeout: 15
+      MemorySize: 256
+      Code:
+        ZipFile: |
+          import boto3
+          from crhelper import CfnResource
+          client = boto3.client('connect')
+          helper = CfnResource(json_logging=False, log_level='DEBUG')
+
+          def handler(event, context):
+              print(event)
+              helper(event, context)
+
+          @helper.create
+          def create(event, context):
+              instance_id = event['ResourceProperties']['instanceId']
+              connect_details = client.describe_instance(InstanceId=instance_id)
+              queues = client.list_queues(InstanceId=instance_id)
+              matched_queues = [i['Arn'] for i in queues['QueueSummaryList'] if 'basic' in i.get('Name', '').lower()]
+              instance_data = {
+                  "InstanceAlias": connect_details['Instance']['InstanceAlias'],
+                  "InstanceId": connect_details['Instance']['Id'],
+                  "BasicQueueArn": matched_queues[0] if matched_queues else None
+              }
+              helper.Data.update(instance_data)
+              return connect_details['Instance']['InstanceAlias']
+
+  InstanceDetailsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ws-bucket-policy
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::${S3BucketNameForWebSite}/*"
+        - PolicyName: content-bucket-policy
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::${S3ResourcesBucket}/*"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AmazonConnectReadOnlyAccess
+
+  analyticsStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub "https://${S3ResourcesBucket}.s3.${AWS::Region}.amazonaws.com/cloudformation/LiveAgentTranslation.yaml"
+      Parameters:
+        S3ResourcesBucket: !Ref S3ResourcesBucket
+        audioFilePrefix: !Ref audioFilePrefix
+        rawAudioUploadPrefix: !Ref rawAudioUploadPrefix
+        S3BucketNameForWebSite: !Ref S3BucketNameForWebSite
+        S3BucketName: !Ref S3BucketName
+        cloudFrontPriceClass: !Ref cloudFrontPriceClass
+        computeType: !Ref computeType
+        sessionDuration: !Ref sessionDuration
+        instanceIdParam: !GetAtt InstanceDetails.InstanceId
+        instanceNameParam: !GetAtt InstanceDetails.InstanceAlias
+
+Outputs:
+  InstanceAlias:
+    Description: The alias of the Amazon Connect instance
+    Value: !GetAtt InstanceDetails.InstanceAlias
+  InstanceId:
+    Description: The ID of the Amazon Connect instance
+    Value: !GetAtt InstanceDetails.InstanceId
+  BasicQueueArn:
+    Description: The ARN of the BasicQueue
+    Value: !GetAtt InstanceDetails.BasicQueueArn

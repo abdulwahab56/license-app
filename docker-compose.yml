@@ -1,0 +1,26 @@
+version: "3"
+
+services:
+  app:
+    image: 747926693930.dkr.ecr.us-east-1.amazonaws.com/license-managment:latest
+    ports:
+      - "5000:5000"
+    environment:
+      - MONGO_URL=mongodb://mongo:27017/my-database
+      - DATABASE=license-utility
+    depends_on:
+      - mongo
+
+  mongo:
+    image: mongo:5.0
+    hostname: mongo
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin@123
+    volumes:
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:
